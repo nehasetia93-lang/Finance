@@ -1,0 +1,1017 @@
+import { useState, useEffect, useCallback } from "react";
+import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Legend } from "recharts";
+
+// ── Constants ─────────────────────────────────────────────────────────────────
+const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const STATUSES = ["Pending","Done","Auto"];
+const CM = new Date().getMonth(); const CY = new Date().getFullYear();
+const KITE = "https://api.kite.trade";
+const INV_CATS = ["SIP","Gold ETF","REIT","Govt Bonds","Equity","Real Estate","Savings"];
+const EXP_CATS = ["Housing","Food","Transport","Insurance","Utilities","Savings","Lifestyle","Joint","Travel","Household","Other"];
+const CAT_CLR = { SIP:"#D4A843","Gold ETF":"#F0D060",REIT:"#7FB3D3","Govt Bonds":"#6BCB77",Equity:"#FF8C69","Real Estate":"#B39DDB",Savings:"#5BA4CF" };
+const PC = { neha:"#D4A843", sanket:"#4A9EBF" };
+const NAME = { neha:"Neha", sanket:"Sanket" };
+
+// ── Defaults ──────────────────────────────────────────────────────────────────
+const D_NEHA_INV = [
+  {id:"ni1",name:"Axis Bluechip Fund",category:"SIP",amount:5000},
+  {id:"ni2",name:"Digital Gold ETF",category:"Gold ETF",amount:2000},
+  {id:"ni3",name:"Mindspace REIT",category:"REIT",amount:2000},
+  {id:"ni4",name:"PPF – Neha",category:"Savings",amount:4000},
+];
+const D_SANKET_INV = [
+  {id:"si1",name:"SIP – Sanket",category:"SIP",amount:25000},
+];
+const D_NEHA_EXP = [
+  {id:"ne1",name:"Home EMI",amount:35000,cat:"Housing"},
+  {id:"ne2",name:"Travel Fund",amount:10000,cat:"Travel"},
+  {id:"ne3",name:"Subscriptions",amount:5000,cat:"Lifestyle"},
+  {id:"ne4",name:"Joint Account Transfer",amount:20000,cat:"Joint"},
+  {id:"ne5",name:"Emergency Fund Top-up",amount:20000,cat:"Savings"},
+];
+const D_SANKET_EXP = [
+  {id:"se1",name:"Rent",amount:32000,cat:"Housing"},
+  {id:"se2",name:"Groceries",amount:10000,cat:"Food"},
+  {id:"se3",name:"Maids",amount:10000,cat:"Household"},
+  {id:"se4",name:"Health Insurance",amount:1000,cat:"Insurance"},
+  {id:"se5",name:"Fuel",amount:5000,cat:"Transport"},
+  {id:"se6",name:"Car EMI",amount:20000,cat:"Transport"},
+  {id:"se7",name:"Life Insurance",amount:2000,cat:"Insurance"},
+  {id:"se8",name:"Electricity, RO, Misc",amount:5000,cat:"Utilities"},
+  {id:"se9",name:"Travel",amount:1000,cat:"Travel"},
+  {id:"se10",name:"Home EMI",amount:35000,cat:"Housing"},
+  {id:"se11",name:"Fixed Expenses",amount:70000,cat:"Other"},
+];
+const KITE_D = {step:1,apiKey:"",apiSecret:"",token:"",reqToken:"",profile:null,holdings:[],synced:null,err:"",loading:false};
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+const fmt  = n => !n ? "₹0" : n>=100000 ? `₹${(n/100000).toFixed(1)}L` : n>=1000 ? `₹${(n/1000).toFixed(0)}K` : `₹${n}`;
+const fmtF = n => `₹${(n||0).toLocaleString("en-IN")}`;
+const fmtTs = d => { if(!d) return ""; const dt=new Date(d); return dt.toLocaleString("en-IN",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"}); };
+const fmtSv = d => { if(!d) return ""; const dt=new Date(d); return `Saved ${dt.toLocaleDateString("en-IN",{day:"2-digit",month:"short"})} at ${dt.toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"})}`; };
+const sumAmt = arr => arr.reduce((s,x)=>s+(x.amount||0),0);
+async function sha256(str) {
+  const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(str));
+  return Array.from(new Uint8Array(b)).map(x=>x.toString(16).padStart(2,"0")).join("");
+}
+const SS = { Done:{bg:"#D4A84318",c:"#D4A843",b:"#D4A84344",i:"✓"}, Auto:{bg:"#4A9EBF18",c:"#4A9EBF",b:"#4A9EBF44",i:"⚡"}, Pending:{bg:"transparent",c:"#2A2A2A",b:"#1E1E1E",i:"·"} };
+
+// ── CSS ───────────────────────────────────────────────────────────────────────
+const CSS = `
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;0,900;1,400&family=Nunito:wght@300;400;500;600&family=DM+Mono:wght@300;400;500&display=swap');
+*{box-sizing:border-box;margin:0;padding:0;}
+:root{--gold:#D4A843;--blue:#4A9EBF;--bg:#070707;--s1:#0E0E0E;--s2:#141414;--border:#1C1C1C;--text:#E8E0D0;--muted:#888;--dim:#3A3A3A;}
+::-webkit-scrollbar{width:4px;height:4px;}::-webkit-scrollbar-track{background:#0A0A0A;}::-webkit-scrollbar-thumb{background:#D4A84333;border-radius:2px;}
+body{background:var(--bg);}
+.pf{font-family:'Playfair Display',Georgia,serif;}
+.nu{font-family:'Nunito','Helvetica Neue',sans-serif;}
+.mo{font-family:'DM Mono','Courier New',monospace;}
+.hero{font-size:52px;font-weight:700;line-height:1;letter-spacing:-.02em;}
+.hero-sm{font-size:36px;font-weight:400;line-height:1;}
+.hero-xs{font-size:26px;font-weight:400;line-height:1;}
+.label{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);}
+.body{font-size:15px;font-weight:400;color:var(--muted);}
+.cap{font-size:12px;color:#444;}
+.card{background:var(--s1);border:1px solid var(--border);border-radius:20px;transition:border-color .2s;}
+.card:hover{border-color:#D4A84322;}
+.inp{background:var(--s2);border:1px solid #222;color:var(--text);border-radius:10px;padding:10px 14px;font-family:'Nunito',sans-serif;font-size:14px;width:100%;outline:none;transition:border-color .2s;}
+.inp:focus{border-color:#D4A84355;}
+.inp::placeholder{color:#333;}
+.inp option{background:#111;}
+.btn-gold{background:linear-gradient(135deg,#D4A843,#A07828);color:#070707;border:none;border-radius:10px;padding:11px 22px;font-family:'Nunito',sans-serif;font-size:14px;font-weight:600;cursor:pointer;transition:all .15s;letter-spacing:.02em;}
+.btn-gold:hover{opacity:.88;transform:translateY(-1px);}
+.btn-gold:disabled{opacity:.35;cursor:not-allowed;transform:none;}
+.btn-ghost{background:transparent;border:1px solid #252525;color:#666;border-radius:10px;padding:11px 22px;font-family:'Nunito',sans-serif;font-size:14px;cursor:pointer;transition:all .2s;}
+.btn-ghost:hover{border-color:#D4A84444;color:#D4A844;}
+.note-inp{background:transparent;border:none;border-bottom:1px solid #1E1E1E;color:#555;font-family:'Nunito',sans-serif;font-size:13px;width:100%;outline:none;padding:2px 0;transition:all .2s;}
+.note-inp:focus{border-bottom-color:#D4A84355;color:#AAA;}
+.note-inp::placeholder{color:#222;}
+.tab{padding:14px 28px;font-family:'Nunito',sans-serif;font-size:16px;font-weight:600;cursor:pointer;border:none;background:transparent;border-bottom:3px solid transparent;transition:all .2s;color:#3A3A3A;letter-spacing:.02em;}
+.tab.active-neha{color:var(--gold);border-bottom-color:var(--gold);}
+.tab.active-sanket{color:var(--blue);border-bottom-color:var(--blue);}
+.tab.active-combined{color:#C8D0D8;border-bottom-color:#C8D0D8;}
+.tab:not(.active-neha):not(.active-sanket):not(.active-combined):hover{color:#888;}
+.modal-bg{position:fixed;inset:0;background:#000000CC;backdrop-filter:blur(10px);display:flex;align-items:center;justify-content:center;z-index:300;}
+.modal{background:#0C0C0C;border:1px solid #D4A84333;border-radius:22px;padding:32px 34px;width:460px;max-width:94vw;box-shadow:0 30px 80px #00000099;max-height:90vh;overflow-y:auto;}
+.cell-btn{cursor:pointer;border:none;outline:none;font-family:'DM Mono',monospace;transition:all .1s;}
+.cell-btn:hover{transform:scale(1.15);}
+.sal-inp{background:#111;border:1px solid #1A1A1A;border-radius:8px;padding:6px 8px;font-family:'DM Mono',monospace;font-size:12px;color:#666;text-align:center;width:84px;outline:none;transition:all .2s;}
+.sal-inp:focus{border-color:#D4A84444;color:#DDD;}
+.sal-inp.has-val{color:var(--gold);border-color:#D4A84422;}
+.tr-row{border-bottom:1px solid #0D0D0D;transition:background .1s;}
+.tr-row:hover{background:#0C0C0C;}
+.cat-hdr{background:#0A0A0A;cursor:pointer;}
+.cat-hdr:hover{background:#0E0E0E;}
+.step-circle{width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:'DM Mono',monospace;font-size:11px;flex-shrink:0;}
+.section-toggle{cursor:pointer;user-select:none;}
+.float-add{position:fixed;bottom:30px;right:30px;width:56px;height:56px;border-radius:50%;border:none;font-size:28px;cursor:pointer;display:flex;align-items:center;justify-content:center;font-weight:300;z-index:100;transition:transform .2s,box-shadow .2s;}
+.float-add:hover{transform:scale(1.12);}
+input[type=number]::-webkit-inner-spin-button{opacity:.3;}
+.ai-prose{font-family:'Nunito',sans-serif;font-size:15px;line-height:1.75;color:#AAA;}
+.ai-prose strong{color:var(--gold);font-weight:600;}
+.progress-bar{height:4px;background:#1A1A1A;border-radius:2px;overflow:hidden;}
+.progress-fill{height:100%;border-radius:2px;transition:width .7s ease;}
+`;
+
+// ── Main Component ────────────────────────────────────────────────────────────
+export default function Dashboard() {
+  const [tab,          setTab]          = useState("combined");
+  const [nehaInv,      setNehaInv]      = useState([]);
+  const [sanketInv,    setSanketInv]    = useState([]);
+  const [nehaExp,      setNehaExp]      = useState([]);
+  const [sanketExp,    setSanketExp]    = useState([]);
+  const [nehaInvSt,    setNehaInvSt]    = useState({});
+  const [sanketInvSt,  setSanketInvSt]  = useState({});
+  const [nehaExpSt,    setNehaExpSt]    = useState({});
+  const [sanketExpSt,  setSanketExpSt]  = useState({});
+  const [notes,        setNotes]        = useState({});
+  const [nehaSal,      setNehaSal]      = useState({});
+  const [sanketSal,    setSanketSal]    = useState({});
+  const [nehaKite,     setNehaKite]     = useState({...KITE_D});
+  const [sanketKite,   setSanketKite]   = useState({...KITE_D});
+  const [collapsed,    setCollapsed]    = useState({});
+  const [changeLog,    setChangeLog]    = useState([]);
+  const [lastSaved,    setLastSaved]    = useState(null);
+  const [loaded,       setLoaded]       = useState(false);
+
+  // ── Load ──────────────────────────────────────────────────────────────
+  useEffect(() => {
+    (async () => {
+      const g = async k => { try { const r=await window.storage.get(k); return r?JSON.parse(r.value):null; } catch { return null; }};
+      setNehaInv(    await g("v4:nehaInv")    || D_NEHA_INV);
+      setSanketInv(  await g("v4:sanketInv")  || D_SANKET_INV);
+      setNehaExp(    await g("v4:nehaExp")    || D_NEHA_EXP);
+      setSanketExp(  await g("v4:sanketExp")  || D_SANKET_EXP);
+      setNehaInvSt(  await g("v4:nehaInvSt")  || {});
+      setSanketInvSt(await g("v4:sanketInvSt")|| {});
+      setNehaExpSt(  await g("v4:nehaExpSt")  || {});
+      setSanketExpSt(await g("v4:sanketExpSt")|| {});
+      setNotes(      await g("v4:notes")      || {});
+      setNehaSal(    await g("v4:nehaSal")    || {});
+      setSanketSal(  await g("v4:sanketSal")  || {});
+      const nk=await g("v4:nehaKite");   if(nk) setNehaKite(nk);
+      const sk=await g("v4:sanketKite"); if(sk) setSanketKite(sk);
+      setChangeLog(  await g("v4:log")        || []);
+      const ls=await g("v4:saved"); if(ls) setLastSaved(ls);
+      setLoaded(true);
+    })();
+  }, []);
+
+  // ── Persist ───────────────────────────────────────────────────────────
+  const persist = useCallback(async patch => {
+    const ts = new Date().toISOString();
+    for (const [k,v] of Object.entries(patch)) {
+      try { if(v!==undefined) await window.storage.set(`v4:${k}`,JSON.stringify(v)); } catch {}
+    }
+    try { await window.storage.set("v4:saved",JSON.stringify(ts)); } catch {}
+    setLastSaved(ts);
+  }, []);
+
+  if (!loaded) return (
+    <div style={{background:"#070707",minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center"}}>
+      <div className="pf" style={{fontSize:28,color:"#D4A843",fontWeight:300,letterSpacing:".06em"}}>Loading…</div>
+    </div>
+  );
+
+  const nehaS   = nehaSal[CM]   || 0;
+  const sanketS = sanketSal[CM] || 0;
+
+  const allProps = { nehaInv,setNehaInv,sanketInv,setSanketInv,nehaExp,setNehaExp,sanketExp,setSanketExp,nehaInvSt,setNehaInvSt,sanketInvSt,setSanketInvSt,nehaExpSt,setNehaExpSt,sanketExpSt,setSanketExpSt,notes,setNotes,nehaSal,setNehaSal,sanketSal,setSanketSal,nehaKite,setNehaKite,sanketKite,setSanketKite,collapsed,setCollapsed,changeLog,setChangeLog,persist };
+
+  return (
+    <div style={{background:"var(--bg)",minHeight:"100vh",color:"var(--text)"}}>
+      <style>{CSS}</style>
+
+      {/* ── Header ─────────────────────────────────────────────── */}
+      <div style={{background:"#080808",borderBottom:"1px solid #141414",padding:"16px 36px",display:"flex",alignItems:"center",justifyContent:"space-between",position:"sticky",top:0,zIndex:200}}>
+        <div>
+          <div className="pf" style={{fontSize:24,color:"#D4A843",fontWeight:700,letterSpacing:".04em"}}>Neha &amp; Sanket</div>
+          <div className="nu cap" style={{marginTop:3,letterSpacing:".12em",textTransform:"uppercase"}}>Family Portfolio · {CY}</div>
+        </div>
+        {lastSaved && <div className="nu cap" style={{color:"#2A2A2A"}}>{fmtSv(lastSaved)}</div>}
+      </div>
+
+      {/* ── Tab Bar ────────────────────────────────────────────── */}
+      <div style={{background:"#090909",borderBottom:"1px solid #141414",display:"flex",padding:"0 28px"}}>
+        {[["neha","Neha"],["sanket","Sanket"],["combined","Combined"]].map(([t,label])=>(
+          <button key={t} className={`tab${tab===t?` active-${t}`:""}`} onClick={()=>setTab(t)}>{label}</button>
+        ))}
+      </div>
+
+      {/* ── Tab Content ────────────────────────────────────────── */}
+      <div style={{maxWidth:1360,margin:"0 auto",padding:"32px 24px 120px"}}>
+        {tab==="neha"     && <PersonTab person="neha"   salary={nehaS}   {...allProps} />}
+        {tab==="sanket"   && <PersonTab person="sanket" salary={sanketS} {...allProps} />}
+        {tab==="combined" && <CombinedTab nehaS={nehaS} sanketS={sanketS} {...allProps} />}
+      </div>
+    </div>
+  );
+}
+
+// ── Person Tab ────────────────────────────────────────────────────────────────
+function PersonTab({ person,salary,nehaInv,setNehaInv,sanketInv,setSanketInv,nehaExp,setNehaExp,sanketExp,setSanketExp,nehaInvSt,setNehaInvSt,sanketInvSt,setSanketInvSt,nehaExpSt,setNehaExpSt,sanketExpSt,setSanketExpSt,notes,setNotes,nehaSal,setNehaSal,sanketSal,setSanketSal,nehaKite,setNehaKite,sanketKite,setSanketKite,collapsed,setCollapsed,changeLog,setChangeLog,persist }) {
+  const color  = PC[person];
+  const inv    = person==="neha" ? nehaInv    : sanketInv;
+  const setInv = person==="neha" ? setNehaInv : setSanketInv;
+  const exp    = person==="neha" ? nehaExp    : sanketExp;
+  const setExp = person==="neha" ? setNehaExp : setSanketExp;
+  const invSt  = person==="neha" ? nehaInvSt  : sanketInvSt;
+  const setInvSt = person==="neha" ? setNehaInvSt : setSanketInvSt;
+  const expSt  = person==="neha" ? nehaExpSt  : sanketExpSt;
+  const setExpSt = person==="neha" ? setNehaExpSt : setSanketExpSt;
+  const sal    = person==="neha" ? nehaSal    : sanketSal;
+  const setSal = person==="neha" ? setNehaSal : setSanketSal;
+  const kite   = person==="neha" ? nehaKite   : sanketKite;
+  const setKite = person==="neha" ? setNehaKite : setSanketKite;
+
+  const [invOpen,  setInvOpen]  = useState(true);
+  const [expOpen,  setExpOpen]  = useState(true);
+  const [salOpen,  setSalOpen]  = useState(true);
+  const [modal,    setModal]    = useState(null);
+  const [newInv,   setNewInv]   = useState({name:"",category:"SIP",amount:""});
+  const [newExp,   setNewExp]   = useState({name:"",amount:"",cat:"Housing"});
+
+  const totalInv = sumAmt(inv);
+  const totalExp = sumAmt(exp);
+  const net      = salary - totalInv - totalExp;
+  const savingsR = salary > 0 ? Math.round(totalInv/salary*100) : 0;
+  const doneInv  = inv.filter(i=>{const s=invSt[i.id]?.[CM]?.status||"Pending";return s!=="Pending";}).length;
+  const doneExp  = exp.filter(e=>{const s=expSt[e.id]?.[CM]?.status||"Pending";return s!=="Pending";}).length;
+  const kiteTotal = (kite.holdings||[]).reduce((s,h)=>s+(h.last_price||0)*h.quantity,0);
+
+  // Income donut data
+  const donutData = salary > 0
+    ? [
+        {name:"Invested", value:totalInv, color},
+        {name:"Expenses", value:totalExp, color:"#4A9EBF"},
+        {name:"Surplus",  value:Math.max(net,0), color:"#6BCB77"},
+        ...(net < 0 ? [{name:"Shortfall",value:Math.abs(net),color:"#FF6B6B"}] : []),
+      ].filter(d=>d.value>0)
+    : [{name:"Enter salary",value:1,color:"#1E1E1E"}];
+
+  const updateSal = (mIdx,val) => {
+    const newSal = {...sal,[mIdx]:val?parseInt(val):0};
+    setSal(newSal);
+    persist({[`${person}Sal`]:newSal});
+  };
+
+  const toggleInv = (id,mIdx) => {
+    const cur=invSt[id]?.[mIdx]?.status||"Pending";
+    const next=STATUSES[(STATUSES.indexOf(cur)+1)%STATUSES.length];
+    const ts=new Date().toISOString();
+    const newSt={...invSt,[id]:{...(invSt[id]||{}),[mIdx]:{status:next,ts}}};
+    setInvSt(newSt);
+    const newLog=[{ts,name:inv.find(i=>i.id===id)?.name||id,type:"inv",month:MONTHS[mIdx],from:cur,to:next},...changeLog].slice(0,500);
+    setChangeLog(newLog);
+    persist({[`${person}InvSt`]:newSt,log:newLog});
+  };
+
+  const toggleExp = (id,mIdx) => {
+    const cur=expSt[id]?.[mIdx]?.status||"Pending";
+    const next=STATUSES[(STATUSES.indexOf(cur)+1)%STATUSES.length];
+    const ts=new Date().toISOString();
+    const newSt={...expSt,[id]:{...(expSt[id]||{}),[mIdx]:{status:next,ts}}};
+    setExpSt(newSt);
+    persist({[`${person}ExpSt`]:newSt});
+  };
+
+  const updateNote = (id,val) => { const n={...notes,[id]:val}; setNotes(n); persist({notes:n}); };
+
+  const addInv = () => {
+    if(!newInv.name||!newInv.amount) return;
+    const item={id:`${person}inv${Date.now()}`,name:newInv.name,category:newInv.category,amount:parseInt(newInv.amount)};
+    const list=[...inv,item]; setInv(list); persist({[`${person}Inv`]:list});
+    setNewInv({name:"",category:"SIP",amount:""}); setModal(null);
+  };
+
+  const addExp = () => {
+    if(!newExp.name||!newExp.amount) return;
+    const item={id:`${person}exp${Date.now()}`,name:newExp.name,amount:parseInt(newExp.amount),cat:newExp.cat};
+    const list=[...exp,item]; setExp(list); persist({[`${person}Exp`]:list});
+    setNewExp({name:"",amount:"",cat:"Housing"}); setModal(null);
+  };
+
+  const delInv = id => { const l=inv.filter(i=>i.id!==id); setInv(l); persist({[`${person}Inv`]:l}); };
+  const delExp = id => { const l=exp.filter(e=>e.id!==id); setExp(l); persist({[`${person}Exp`]:l}); };
+
+  return (
+    <div>
+      {/* ── Hero Metrics ──────────────────────────────────────── */}
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:14,marginBottom:28}}>
+        {[
+          {label:"Take-Home",val:salary,sub: salary ? fmtF(salary)+" / mo" : "Edit salary below ↓",color,big:true},
+          {label:"Invested Monthly",val:totalInv,sub:`${inv.length} instruments`,color:"#E8D090"},
+          {label:"Monthly Expenses",val:totalExp,sub:`${exp.length} line items`,color:"#7FB3D3"},
+          {label:net>=0?"Surplus":"Shortfall",val:Math.abs(net),sub:salary>0 ? `${Math.round((Math.abs(net)/salary)*100)}% of income` : "—",color:net>=0?"#6BCB77":"#FF6B6B"},
+          {label:`${MONTHS[CM]} Tracked`,val:`${doneInv+doneExp}/${inv.length+exp.length}`,sub:"done this month",color:"#B39DDB",text:true},
+        ].map(({label,val,sub,color:c,big,text})=>(
+          <div key={label} className="card" style={{padding:"24px 26px",cursor:"default"}}>
+            <div className="nu label" style={{marginBottom:14,color:"#3A3A3A"}}>{label}</div>
+            <div className={`pf ${big?"hero":"hero-sm"}`} style={{color:c}}>{text?val:fmt(val)}</div>
+            <div className="nu body" style={{marginTop:8,fontSize:13}}>{sub}</div>
+          </div>
+        ))}
+        {kiteTotal > 0 && (
+          <div className="card" style={{padding:"24px 26px",border:`1px solid #6BCB7733`}}>
+            <div className="nu label" style={{marginBottom:14,color:"#6BCB7766"}}>Kite Portfolio</div>
+            <div className="pf hero-sm" style={{color:"#6BCB77"}}>{fmt(kiteTotal)}</div>
+            <div className="nu body" style={{marginTop:8,fontSize:13}}>{(kite.holdings||[]).length} stocks · live</div>
+          </div>
+        )}
+      </div>
+
+      {/* ── Income Breakdown + Kite ────────────────────────────── */}
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:14,marginBottom:28}}>
+        {/* Donut */}
+        <div className="card" style={{padding:"28px"}}>
+          <div className="nu label" style={{marginBottom:20}}>Income Breakdown · {MONTHS[CM]}</div>
+          {salary === 0 && (
+            <div className="nu" style={{fontSize:15,color:"#333",textAlign:"center",padding:"40px 0"}}>Enter your salary in the grid below to see your breakdown</div>
+          )}
+          {salary > 0 && (
+            <div style={{display:"flex",gap:28,alignItems:"center"}}>
+              <ResponsiveContainer width="48%" height={200}>
+                <PieChart>
+                  <Pie data={donutData} cx="50%" cy="50%" innerRadius={56} outerRadius={90} paddingAngle={3} dataKey="value">
+                    {donutData.map((d,i)=><Cell key={i} fill={d.color} stroke="#0A0A0A" strokeWidth={2}/>)}
+                  </Pie>
+                  <Tooltip formatter={v=>[fmtF(v),""]} contentStyle={{background:"#111",border:"1px solid #D4A84322",borderRadius:10,fontFamily:"Nunito,sans-serif",fontSize:13}} />
+                </PieChart>
+              </ResponsiveContainer>
+              <div style={{flex:1,display:"flex",flexDirection:"column",gap:14}}>
+                {donutData.map(d=>(
+                  <div key={d.name}>
+                    <div style={{display:"flex",justifyContent:"space-between",marginBottom:5}}>
+                      <div style={{display:"flex",alignItems:"center",gap:8}}>
+                        <div style={{width:8,height:8,borderRadius:2,background:d.color}}/>
+                        <span className="nu" style={{fontSize:13,color:"#888"}}>{d.name}</span>
+                      </div>
+                      <span className="mo" style={{fontSize:13,color:d.color}}>{fmtF(d.value)}</span>
+                    </div>
+                    <div className="progress-bar">
+                      <div className="progress-fill" style={{width:`${Math.min(d.value/salary*100,100)}%`,background:d.color}}/>
+                    </div>
+                  </div>
+                ))}
+                {salary > 0 && <div className="nu" style={{fontSize:13,color:"#3A3A3A",marginTop:4}}>Savings rate: <span style={{color}}>{savingsR}%</span></div>}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Kite Connection */}
+        <KiteSection person={person} kite={kite} setKite={setKite} color={color} persist={persist}/>
+      </div>
+
+      {/* ── Salary Grid ───────────────────────────────────────── */}
+      <div className="card" style={{padding:"28px",marginBottom:28}}>
+        <div className="section-toggle" onClick={()=>setSalOpen(v=>!v)} style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:salOpen?20:0}}>
+          <div className="nu label">Monthly Take-Home Salary</div>
+          <span className="mo" style={{fontSize:11,color:"#333"}}>{salOpen?"▲":"▼"}</span>
+        </div>
+        {salOpen && (
+          <div style={{overflowX:"auto"}}>
+            <table style={{borderCollapse:"collapse",minWidth:700,width:"100%"}}>
+              <thead>
+                <tr>
+                  {MONTHS.map((m,i)=>(
+                    <th key={m} style={{padding:"8px 3px",minWidth:80,background:i===CM?`${color}08`:"transparent",borderLeft:i===CM?`1px solid ${color}15`:"none",borderRight:i===CM?`1px solid ${color}15`:"none"}}>
+                      <span className="nu" style={{fontSize:11,color:i===CM?color:"#333",fontWeight:600,letterSpacing:".06em"}}>{m}</span>
+                    </th>
+                  ))}
+                  <th style={{padding:"8px 12px"}}><span className="nu" style={{fontSize:11,color:"#2A2A2A"}}>Annual</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  {MONTHS.map((_,i)=>{
+                    const v=sal[i]||"";
+                    return (
+                      <td key={i} style={{padding:"6px 3px",textAlign:"center",background:i===CM?`${color}05`:"transparent"}}>
+                        <input type="number" className={`sal-inp${v?" has-val":""}`} placeholder="—" value={v} onChange={e=>updateSal(i,e.target.value)} style={i===CM?{borderColor:`${color}33`}:{}}/>
+                      </td>
+                    );
+                  })}
+                  <td style={{padding:"6px 12px"}}>
+                    <span className="mo" style={{fontSize:12,color}}>{fmt(MONTHS.reduce((s,_,i)=>s+(sal[i]||0),0))}</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* ── Investment Tracker ─────────────────────────────────── */}
+      <div className="card" style={{padding:"28px",marginBottom:20}}>
+        <div className="section-toggle" onClick={()=>setInvOpen(v=>!v)} style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:invOpen?20:0}}>
+          <div style={{display:"flex",alignItems:"center",gap:14}}>
+            <div className="nu label">Investments</div>
+            <span className="pf" style={{fontSize:20,color}}>{fmtF(totalInv)}<span className="nu" style={{fontSize:13,color:"#3A3A3A",fontWeight:400,marginLeft:8}}>/ month</span></span>
+          </div>
+          <div style={{display:"flex",alignItems:"center",gap:12}}>
+            <button className="btn-ghost" style={{fontSize:12,padding:"7px 14px"}} onClick={e=>{e.stopPropagation();setModal("addInv");}}>+ Add</button>
+            <span className="mo" style={{fontSize:11,color:"#333"}}>{invOpen?"▲":"▼"}</span>
+          </div>
+        </div>
+        {invOpen && (
+          <>
+            {/* Category allocation mini-chart */}
+            {inv.length > 0 && (() => {
+              const data = INV_CATS.map(cat=>({name:cat,value:inv.filter(i=>i.category===cat).reduce((s,i)=>s+i.amount,0),color:CAT_CLR[cat]})).filter(d=>d.value>0);
+              return (
+                <div style={{display:"grid",gridTemplateColumns:"160px 1fr",gap:20,marginBottom:24,padding:"20px",background:"#0A0A0A",borderRadius:14}}>
+                  <ResponsiveContainer width="100%" height={140}>
+                    <PieChart>
+                      <Pie data={data} cx="50%" cy="50%" innerRadius={40} outerRadius={65} paddingAngle={3} dataKey="value">
+                        {data.map((d,i)=><Cell key={i} fill={d.color} stroke="#0A0A0A" strokeWidth={2}/>)}
+                      </Pie>
+                      <Tooltip formatter={v=>[fmtF(v),""]} contentStyle={{background:"#111",border:"1px solid #D4A84322",borderRadius:10,fontFamily:"Nunito,sans-serif",fontSize:12}}/>
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"6px 16px",alignContent:"center"}}>
+                    {data.map(d=>(
+                      <div key={d.name} style={{display:"flex",alignItems:"center",gap:7}}>
+                        <div style={{width:7,height:7,borderRadius:2,background:d.color,flexShrink:0}}/>
+                        <span className="nu" style={{fontSize:12,color:"#666"}}>{d.name}</span>
+                        <span className="mo" style={{fontSize:12,color:d.color,marginLeft:"auto"}}>{fmt(d.value)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+            <TrackerTable rows={inv} statusMap={invSt} notes={notes} onToggle={toggleInv} onNote={updateNote} onDelete={delInv} groupKey="category" groups={INV_CATS} tagColors={CAT_CLR} collapsed={collapsed} setCollapsed={setCollapsed} accentColor={color}/>
+          </>
+        )}
+      </div>
+
+      {/* ── Expense Tracker ─────────────────────────────────────── */}
+      <div className="card" style={{padding:"28px"}}>
+        <div className="section-toggle" onClick={()=>setExpOpen(v=>!v)} style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:expOpen?20:0}}>
+          <div style={{display:"flex",alignItems:"center",gap:14}}>
+            <div className="nu label">Expenses</div>
+            <span className="pf" style={{fontSize:20,color:"#7FB3D3"}}>{fmtF(totalExp)}<span className="nu" style={{fontSize:13,color:"#3A3A3A",fontWeight:400,marginLeft:8}}>/ month</span></span>
+          </div>
+          <div style={{display:"flex",alignItems:"center",gap:12}}>
+            <button className="btn-ghost" style={{fontSize:12,padding:"7px 14px"}} onClick={e=>{e.stopPropagation();setModal("addExp");}}>+ Add</button>
+            <span className="mo" style={{fontSize:11,color:"#333"}}>{expOpen?"▲":"▼"}</span>
+          </div>
+        </div>
+        {expOpen && <TrackerTable rows={exp} statusMap={expSt} notes={notes} onToggle={toggleExp} onNote={updateNote} onDelete={delExp} groupKey="cat" groups={EXP_CATS} tagColors={{}} collapsed={collapsed} setCollapsed={setCollapsed} accentColor="#7FB3D3"/>}
+      </div>
+
+      {/* ── Modals ─────────────────────────────────────────────── */}
+      {modal==="addInv" && (
+        <div className="modal-bg" onClick={e=>{if(e.target===e.currentTarget)setModal(null);}}>
+          <div className="modal">
+            <div className="pf" style={{fontSize:24,color,fontWeight:400,marginBottom:22}}>Add Investment</div>
+            <div style={{display:"flex",flexDirection:"column",gap:12}}>
+              <input className="inp" placeholder="Name (e.g. Nifty BeES, SGB, HDFC REIT)" value={newInv.name} onChange={e=>setNewInv(n=>({...n,name:e.target.value}))}/>
+              <select className="inp" value={newInv.category} onChange={e=>setNewInv(n=>({...n,category:e.target.value}))}>
+                {INV_CATS.map(c=><option key={c}>{c}</option>)}
+              </select>
+              <input className="inp" type="number" placeholder="Monthly SIP / contribution (₹)" value={newInv.amount} onChange={e=>setNewInv(n=>({...n,amount:e.target.value}))}/>
+              <div style={{display:"flex",gap:10,marginTop:6}}>
+                <button className="btn-gold" style={{flex:1,background:`linear-gradient(135deg,${color},${color}AA)`}} onClick={addInv}>Add Investment</button>
+                <button className="btn-ghost" style={{flex:1}} onClick={()=>setModal(null)}>Cancel</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {modal==="addExp" && (
+        <div className="modal-bg" onClick={e=>{if(e.target===e.currentTarget)setModal(null);}}>
+          <div className="modal">
+            <div className="pf" style={{fontSize:24,color:"#7FB3D3",fontWeight:400,marginBottom:22}}>Add Expense</div>
+            <div style={{display:"flex",flexDirection:"column",gap:12}}>
+              <input className="inp" placeholder="Expense name" value={newExp.name} onChange={e=>setNewExp(n=>({...n,name:e.target.value}))}/>
+              <select className="inp" value={newExp.cat} onChange={e=>setNewExp(n=>({...n,cat:e.target.value}))}>
+                {EXP_CATS.map(c=><option key={c}>{c}</option>)}
+              </select>
+              <input className="inp" type="number" placeholder="Monthly amount (₹)" value={newExp.amount} onChange={e=>setNewExp(n=>({...n,amount:e.target.value}))}/>
+              <div style={{display:"flex",gap:10,marginTop:6}}>
+                <button className="btn-gold" style={{flex:1,background:"linear-gradient(135deg,#7FB3D3,#5A8EA8)"}} onClick={addExp}>Add Expense</button>
+                <button className="btn-ghost" style={{flex:1}} onClick={()=>setModal(null)}>Cancel</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Floating add */}
+      <button className="float-add" style={{background:`linear-gradient(135deg,${color},${color}AA)`,color:"#080808",boxShadow:`0 4px 28px ${color}44`}} onClick={()=>setModal("addInv")}>+</button>
+    </div>
+  );
+}
+
+// ── Combined Tab ──────────────────────────────────────────────────────────────
+function CombinedTab({nehaS,sanketS,nehaInv,sanketInv,nehaExp,sanketExp,nehaInvSt,sanketInvSt,nehaExpSt,sanketExpSt,notes,nehaSal,sanketSal,nehaKite,sanketKite,collapsed,setCollapsed,changeLog,persist}) {
+  const totalSal  = nehaS + sanketS;
+  const nehaInvT  = sumAmt(nehaInv);
+  const sanketInvT= sumAmt(sanketInv);
+  const nehaExpT  = sumAmt(nehaExp);
+  const sanketExpT= sumAmt(sanketExp);
+  const totalInv  = nehaInvT + sanketInvT;
+  const totalExp  = nehaExpT + sanketExpT;
+  const net       = totalSal - totalInv - totalExp;
+  const kiteTotal = (nehaKite.holdings||[]).reduce((s,h)=>s+(h.last_price||0)*h.quantity,0) +
+                    (sanketKite.holdings||[]).reduce((s,h)=>s+(h.last_price||0)*h.quantity,0);
+
+  // Income comparison bar data
+  const barData = MONTHS.map((m,i)=>({
+    m,
+    neha:   nehaSal[i]   || 0,
+    sanket: sanketSal[i] || 0,
+  })).filter(d=>d.neha||d.sanket);
+
+  // All investment allocation
+  const allInv = [...nehaInv,...sanketInv];
+  const allocData = INV_CATS.map(c=>({name:c,value:allInv.filter(i=>i.category===c).reduce((s,i)=>s+i.amount,0),color:CAT_CLR[c]})).filter(d=>d.value>0);
+
+  // Monthly spending breakdown bar
+  const spendData = MONTHS.map((_,i)=>({
+    m:MONTHS[i],
+    nehaInv:  nehaInvT,
+    sanketInv:sanketInvT,
+    nehaExp:  nehaExpT,
+    sanketExp:sanketExpT,
+  }));
+
+  return (
+    <div>
+      {/* ── Combined Hero ──────────────────────────────────────── */}
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))",gap:14,marginBottom:28}}>
+        {[
+          {label:"Combined Income",val:totalSal,sub:`N: ${fmt(nehaS)} · S: ${fmt(sanketS)}`,color:"#D4A843"},
+          {label:"Joint Investments",val:totalInv,sub:`N: ${fmt(nehaInvT)} · S: ${fmt(sanketInvT)}`,color:"#E8D090"},
+          {label:"Joint Expenses",   val:totalExp, sub:`N: ${fmt(nehaExpT)} · S: ${fmt(sanketExpT)}`,color:"#7FB3D3"},
+          {label:net>=0?"Net Surplus":"Net Shortfall",val:Math.abs(net),sub:totalSal>0?`${Math.round(Math.abs(net)/totalSal*100)}% of income`:"—",color:net>=0?"#6BCB77":"#FF6B6B"},
+          {label:"Savings Rate",val:`${totalSal>0?Math.round(totalInv/totalSal*100):0}%`,sub:"of combined income",color:"#B39DDB",text:true},
+          ...(kiteTotal?[{label:"Kite Combined",val:kiteTotal,sub:"live equity",color:"#6BCB77"}]:[]),
+        ].map(({label,val,sub,color,text})=>(
+          <div key={label} className="card" style={{padding:"24px 26px"}}>
+            <div className="nu label" style={{marginBottom:14,color:"#3A3A3A"}}>{label}</div>
+            <div className="pf hero-sm" style={{color}}>{text?val:fmt(val)}</div>
+            <div className="nu body" style={{marginTop:8,fontSize:13}}>{sub}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* ── Person Comparison Cards ────────────────────────────── */}
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:14,marginBottom:28}}>
+        {[{person:"neha",sal:nehaS,inv:nehaInvT,exp:nehaExpT},{person:"sanket",sal:sanketS,inv:sanketInvT,exp:sanketExpT}].map(({person,sal,inv,exp})=>{
+          const c=PC[person]; const n=net; const persNet=sal-inv-exp;
+          return (
+            <div key={person} className="card" style={{padding:"26px",borderColor:`${c}22`}}>
+              <div style={{display:"flex",alignItems:"baseline",gap:12,marginBottom:20}}>
+                <div className="pf" style={{fontSize:28,color:c,fontWeight:700}}>{NAME[person]}</div>
+                {sal>0 && <div className="nu" style={{fontSize:13,color:"#3A3A3A"}}>Take-home: {fmtF(sal)}</div>}
+              </div>
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:12}}>
+                {[["Invested",inv,c],["Expenses",exp,"#7FB3D3"],["Net",persNet,persNet>=0?"#6BCB77":"#FF6B6B"]].map(([l,v,cl])=>(
+                  <div key={l} style={{background:"#0A0A0A",borderRadius:12,padding:"14px 16px"}}>
+                    <div className="nu" style={{fontSize:11,color:"#333",letterSpacing:".1em",textTransform:"uppercase",marginBottom:8}}>{l}</div>
+                    <div className="pf hero-xs" style={{color:cl}}>{fmt(Math.abs(v))}</div>
+                  </div>
+                ))}
+              </div>
+              {sal > 0 && (
+                <div style={{marginTop:16}}>
+                  <div className="nu" style={{fontSize:12,color:"#333",marginBottom:8}}>Income allocation</div>
+                  <div style={{height:6,borderRadius:4,overflow:"hidden",background:"#1A1A1A",display:"flex"}}>
+                    <div style={{width:`${inv/sal*100}%`,background:c,transition:"width .6s"}}/>
+                    <div style={{width:`${exp/sal*100}%`,background:"#4A9EBF",transition:"width .6s"}}/>
+                    <div style={{flex:1,background:persNet>=0?"#6BCB77":"#FF6B6B",transition:"width .6s"}}/>
+                  </div>
+                  <div style={{display:"flex",gap:12,marginTop:6}}>
+                    {[["Invested",c],[" Expenses","#4A9EBF"],["Net",persNet>=0?"#6BCB77":"#FF6B6B"]].map(([l,cl])=>(
+                      <div key={l} style={{display:"flex",alignItems:"center",gap:5}}>
+                        <div style={{width:6,height:6,borderRadius:1,background:cl}}/>
+                        <span className="nu" style={{fontSize:11,color:"#3A3A3A"}}>{l}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* ── Charts Row ─────────────────────────────────────────── */}
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:14,marginBottom:28}}>
+        {/* Allocation donut */}
+        <div className="card" style={{padding:"28px"}}>
+          <div className="nu label" style={{marginBottom:20}}>Joint Investment Allocation</div>
+          {allocData.length===0 ? (
+            <div className="nu" style={{fontSize:14,color:"#333",textAlign:"center",padding:"40px 0"}}>Add investments in each person's tab</div>
+          ) : (
+            <div style={{display:"flex",gap:24,alignItems:"center"}}>
+              <ResponsiveContainer width="48%" height={180}>
+                <PieChart>
+                  <Pie data={allocData} cx="50%" cy="50%" innerRadius={48} outerRadius={82} paddingAngle={3} dataKey="value">
+                    {allocData.map((d,i)=><Cell key={i} fill={d.color} stroke="#0A0A0A" strokeWidth={2}/>)}
+                  </Pie>
+                  <Tooltip formatter={v=>[fmtF(v),""]} contentStyle={{background:"#111",border:"1px solid #D4A84322",borderRadius:10,fontFamily:"Nunito,sans-serif",fontSize:12}}/>
+                </PieChart>
+              </ResponsiveContainer>
+              <div style={{flex:1,display:"flex",flexDirection:"column",gap:8}}>
+                {allocData.map(d=>(
+                  <div key={d.name} style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                    <div style={{display:"flex",alignItems:"center",gap:7}}>
+                      <div style={{width:7,height:7,borderRadius:2,background:d.color}}/>
+                      <span className="nu" style={{fontSize:13,color:"#777"}}>{d.name}</span>
+                    </div>
+                    <span className="mo" style={{fontSize:12,color:d.color}}>{fmt(d.value)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Income comparison bar */}
+        <div className="card" style={{padding:"28px"}}>
+          <div className="nu label" style={{marginBottom:20}}>Monthly Income Comparison</div>
+          {barData.length===0 ? (
+            <div className="nu" style={{fontSize:14,color:"#333",textAlign:"center",padding:"40px 0"}}>Enter salaries in each person's tab to see comparison</div>
+          ) : (
+            <ResponsiveContainer width="100%" height={180}>
+              <BarChart data={barData} barSize={10} barGap={4}>
+                <XAxis dataKey="m" tick={{fontFamily:"DM Mono",fontSize:10,fill:"#3A3A3A"}} axisLine={false} tickLine={false}/>
+                <YAxis hide/>
+                <Tooltip contentStyle={{background:"#111",border:"1px solid #D4A84322",borderRadius:10,fontFamily:"Nunito,sans-serif",fontSize:12}} formatter={v=>fmtF(v)}/>
+                <Legend wrapperStyle={{fontFamily:"Nunito,sans-serif",fontSize:12,color:"#666"}}/>
+                <Bar dataKey="neha"   name="Neha"   fill="#D4A843" radius={[3,3,0,0]}/>
+                <Bar dataKey="sanket" name="Sanket" fill="#4A9EBF" radius={[3,3,0,0]}/>
+              </BarChart>
+            </ResponsiveContainer>
+          )}
+        </div>
+      </div>
+
+      {/* ── AI Analysis ────────────────────────────────────────── */}
+      <AIInsights
+        data={{ nehaS, sanketS, nehaInvT, sanketInvT, nehaExpT, sanketExpT, totalInv, totalExp, net, nehaInv, sanketInv, nehaExp, sanketExp, kiteTotal }}
+      />
+    </div>
+  );
+}
+
+// ── AI Insights ───────────────────────────────────────────────────────────────
+function AIInsights({ data }) {
+  const [analysis, setAnalysis] = useState("");
+  const [loading,  setLoading]  = useState(false);
+  const [done,     setDone]     = useState(false);
+
+  const { nehaS,sanketS,nehaInvT,sanketInvT,nehaExpT,sanketExpT,totalInv,totalExp,net,nehaInv,sanketInv,nehaExp,sanketExp,kiteTotal } = data;
+  const totalSal = nehaS + sanketS;
+
+  const runAnalysis = async () => {
+    setLoading(true); setAnalysis(""); setDone(false);
+    const prompt = `You are a sharp, candid personal finance advisor for an Indian couple in their 30s living in a metro city. Analyse their financial data and give **5 specific, actionable suggestions** to maximise their wealth. Be direct, use Indian financial instruments, and flag any risks.
+
+Monthly Financials:
+- Neha take-home: ₹${nehaS.toLocaleString("en-IN")} | Sanket take-home: ₹${sanketS.toLocaleString("en-IN")}
+- Combined income: ₹${totalSal.toLocaleString("en-IN")} | Net surplus/deficit: ₹${net.toLocaleString("en-IN")}
+
+Neha's investments (monthly): ${nehaInv.map(i=>`${i.name} ₹${i.amount.toLocaleString("en-IN")} (${i.category})`).join(", ")||"None"}
+Sanket's investments (monthly): ${sanketInv.map(i=>`${i.name} ₹${i.amount.toLocaleString("en-IN")} (${i.category})`).join(", ")||"None"}
+Total invested: ₹${totalInv.toLocaleString("en-IN")}/mo | Savings rate: ${totalSal>0?Math.round(totalInv/totalSal*100):0}%
+
+Neha's expenses: ${nehaExp.map(e=>`${e.name} ₹${e.amount.toLocaleString("en-IN")}`).join(", ")}
+Sanket's expenses: ${sanketExp.map(e=>`${e.name} ₹${e.amount.toLocaleString("en-IN")}`).join(", ")}
+${kiteTotal>0?`Kite equity portfolio value: ₹${kiteTotal.toLocaleString("en-IN")}`:""}
+
+Format: Use **bold** for key points. Write 5 numbered insights covering: (1) portfolio gaps/rebalancing (2) tax-saving opportunities (3) expense optimisation (4) emergency fund/insurance (5) long-term wealth creation. Max 250 words. Be specific with numbers and instrument names.`;
+
+    try {
+      const resp = await fetch("https://api.anthropic.com/v1/messages", {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({
+          model:"claude-sonnet-4-20250514",
+          max_tokens:700,
+          messages:[{role:"user",content:prompt}]
+        })
+      });
+      const json = await resp.json();
+      setAnalysis(json.content?.[0]?.text || "Could not generate analysis.");
+      setDone(true);
+    } catch(e) {
+      setAnalysis("Analysis failed. Please check your connection and try again.");
+      setDone(true);
+    }
+    setLoading(false);
+  };
+
+  // Parse **bold** markdown
+  const renderAnalysis = text => {
+    const parts = text.split(/(\*\*[^*]+\*\*)/g);
+    return parts.map((p,i) => p.startsWith("**") && p.endsWith("**")
+      ? <strong key={i}>{p.slice(2,-2)}</strong>
+      : <span key={i}>{p}</span>
+    );
+  };
+
+  return (
+    <div className="card" style={{padding:"32px",marginBottom:28,border:"1px solid #D4A84322"}}>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:24}}>
+        <div>
+          <div className="pf" style={{fontSize:26,color:"#D4A843",fontWeight:400,marginBottom:6}}>AI Financial Analysis</div>
+          <div className="nu body">Personalised suggestions based on your actual numbers</div>
+        </div>
+        <button className="btn-gold" onClick={runAnalysis} disabled={loading||totalSal===0} style={{minWidth:160}}>
+          {loading ? "Analysing…" : done ? "↻ Refresh" : "✦ Analyse"}
+        </button>
+      </div>
+      {totalSal===0 && !done && (
+        <div className="nu" style={{fontSize:14,color:"#2A2A2A",textAlign:"center",padding:"32px 0"}}>Enter salary data in the Neha and Sanket tabs first, then run analysis.</div>
+      )}
+      {loading && (
+        <div style={{display:"flex",flexDirection:"column",gap:10,padding:"8px 0"}}>
+          {[80,60,90,70,85].map((w,i)=>(<div key={i} style={{height:14,borderRadius:4,background:"#1A1A1A",width:`${w}%`,animation:"pulse 1.5s ease-in-out infinite",animationDelay:`${i*0.15}s`}}/>))}
+          <style>{`@keyframes pulse{0%,100%{opacity:.3}50%{opacity:.7}}`}</style>
+        </div>
+      )}
+      {!loading && analysis && (
+        <div className="ai-prose" style={{whiteSpace:"pre-wrap"}}>{renderAnalysis(analysis)}</div>
+      )}
+    </div>
+  );
+}
+
+// ── Kite Section ──────────────────────────────────────────────────────────────
+function KiteSection({ person, kite, setKite, color, persist }) {
+  const [showModal, setShowModal] = useState(false);
+  const k = kite;
+
+  const upd = useCallback((patch) => {
+    const nk={...k,...patch}; setKite(nk); persist({[`${person}Kite`]:nk});
+  }, [k,setKite,persist,person]);
+
+  const saveCreds = () => {
+    if(!k.apiKey||!k.apiSecret){upd({err:"Both API key and secret required."});return;}
+    upd({step:2,err:""});
+  };
+
+  const exchangeToken = async () => {
+    if(!k.reqToken){upd({err:"Paste your request token first."});return;}
+    upd({loading:true,err:""});
+    try {
+      const checksum=await sha256(k.apiKey+k.reqToken+k.apiSecret);
+      const body=new URLSearchParams({api_key:k.apiKey,request_token:k.reqToken,checksum});
+      const resp=await fetch(`${KITE}/session/token`,{method:"POST",headers:{"X-Kite-Version":"3","Content-Type":"application/x-www-form-urlencoded"},body});
+      const data=await resp.json();
+      if(data.status!=="success") throw new Error(data.message||"Exchange failed");
+      const token=data.data.access_token;
+      await syncKite(k.apiKey,token);
+    } catch(e){ upd({loading:false,err:e.message||"Token exchange failed."}); }
+  };
+
+  const syncKite = async (apiKey,token) => {
+    try {
+      const h={"X-Kite-Version":"3","Authorization":`token ${apiKey}:${token}`};
+      const [pR,hR]=await Promise.all([fetch(`${KITE}/user/profile`,{headers:h}),fetch(`${KITE}/portfolio/holdings`,{headers:h})]);
+      const [profile,holdings]=await Promise.all([pR.json(),hR.json()]);
+      if(profile.status!=="success") throw new Error(profile.message||"Failed");
+      const ts=new Date().toISOString();
+      const nk={...k,step:4,token,profile:profile.data,holdings:holdings.data||[],synced:ts,loading:false,err:""};
+      setKite(nk); persist({[`${person}Kite`]:nk});
+    } catch(e){ upd({loading:false,err:e.message||"Sync failed. Token may have expired."}); }
+  };
+
+  const disconnect = () => { const nk={...KITE_D}; setKite(nk); persist({[`${person}Kite`]:nk}); };
+  const kiteTotal  = (k.holdings||[]).reduce((s,h)=>s+(h.last_price||0)*h.quantity,0);
+
+  return (
+    <>
+      <div className="card" style={{padding:"28px",borderColor:k.step===4?`#6BCB7733`:"var(--border)"}}>
+        <div style={{display:"flex",alignItems:"flex-start",justifyContent:"space-between",marginBottom:20}}>
+          <div>
+            <div className="nu label" style={{marginBottom:8}}>Zerodha / Kite Connect</div>
+            <div className="nu" style={{fontSize:13,color:"#3A3A3A"}}>Free Personal API · execution + holdings</div>
+          </div>
+          {k.step===4
+            ? <span className="nu" style={{fontSize:11,background:"#6BCB7714",color:"#6BCB77",border:"1px solid #6BCB7733",padding:"3px 10px",borderRadius:20,letterSpacing:".06em"}}>Connected</span>
+            : <span className="nu" style={{fontSize:11,color:"#3A3A3A"}}>Not connected</span>
+          }
+        </div>
+
+        {k.step < 4 && (
+          <button className="btn-gold" style={{width:"100%",background:`linear-gradient(135deg,${color},${color}99)`}} onClick={()=>setShowModal(true)}>
+            Connect Zerodha Account
+          </button>
+        )}
+
+        {k.step===4 && (
+          <div>
+            {k.profile && (
+              <div style={{background:"#0A0A0A",borderRadius:12,padding:"14px 16px",marginBottom:14}}>
+                <div className="nu" style={{fontSize:15,color:"#DDD",fontWeight:500,marginBottom:4}}>{k.profile.user_name}</div>
+                <div className="nu" style={{fontSize:12,color:"#444"}}>{k.profile.email} · {k.profile.user_id}</div>
+              </div>
+            )}
+            {kiteTotal > 0 && (
+              <div style={{background:"#0A0A0A",borderRadius:12,padding:"14px 16px",marginBottom:14}}>
+                <div className="nu" style={{fontSize:12,color:"#3A3A3A",marginBottom:6}}>Portfolio Value</div>
+                <div className="pf" style={{fontSize:28,color:"#6BCB77"}}>{fmt(kiteTotal)}</div>
+                <div className="nu" style={{fontSize:12,color:"#3A3A3A",marginTop:4}}>{(k.holdings||[]).length} holdings · synced {fmtTs(k.synced)}</div>
+              </div>
+            )}
+            {k.err && <div className="nu" style={{fontSize:12,color:"#FF8888",marginBottom:12}}>⚠ {k.err}</div>}
+            <div style={{display:"flex",gap:8}}>
+              <button className="btn-gold" style={{flex:2,background:"linear-gradient(135deg,#6BCB77,#4AAA55)"}} onClick={()=>syncKite(k.apiKey,k.token)} disabled={k.loading}>{k.loading?"Syncing…":"↻ Sync Now"}</button>
+              <button className="btn-ghost" style={{flex:1,fontSize:12,padding:"9px 10px"}} onClick={()=>{setShowModal(true);}}>Refresh</button>
+              <button className="btn-ghost" style={{flex:1,fontSize:12,padding:"9px 10px",color:"#FF6666",borderColor:"#FF444422"}} onClick={disconnect}>Disconnect</button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Kite Modal */}
+      {showModal && (
+        <div className="modal-bg" onClick={e=>{if(e.target===e.currentTarget)setShowModal(false);}}>
+          <div className="modal">
+            <div className="pf" style={{fontSize:24,color,fontWeight:400,marginBottom:4}}>Connect Kite · {NAME[person]}</div>
+            <div className="nu" style={{fontSize:12,color:"#3A3A3A",marginBottom:24}}>Free Personal API · kite.trade</div>
+
+            {/* Step pills */}
+            <div style={{display:"flex",gap:6,alignItems:"center",marginBottom:24}}>
+              {["Creds","Login","Token","Live"].map((s,i)=>(
+                <div key={s} style={{display:"flex",alignItems:"center",gap:6,flex:i<3?1:0}}>
+                  <div className="step-circle" style={{background:k.step>i+1?"#6BCB7722":k.step===i+1?`${color}22`:"#1A1A1A",border:`1px solid ${k.step>i+1?"#6BCB7744":k.step===i+1?`${color}44`:"#222"}`,color:k.step>i+1?"#6BCB77":k.step===i+1?color:"#333"}}>
+                    {k.step>i+1?"✓":i+1}
+                  </div>
+                  <span className="nu" style={{fontSize:11,color:k.step===i+1?color:k.step>i+1?"#6BCB77":"#2A2A2A"}}>{s}</span>
+                  {i<3 && <div style={{flex:1,height:1,background:k.step>i+1?"#6BCB7733":"#1A1A1A",marginLeft:4}}/>}
+                </div>
+              ))}
+            </div>
+
+            {k.step===1 && (<>
+              <div className="nu" style={{fontSize:14,color:"#555",lineHeight:1.8,marginBottom:18}}>
+                1. Go to <span style={{color}}>kite.trade/connect/login</span><br/>
+                2. Create new app → type: <strong style={{color:"#DDD"}}>Personal</strong> (free)<br/>
+                3. Set redirect URL to <span style={{color}}>https://localhost</span><br/>
+                4. Copy your API Key and API Secret below
+              </div>
+              <div style={{display:"flex",flexDirection:"column",gap:12}}>
+                <input className="inp" placeholder="API Key" value={k.apiKey} onChange={e=>setKite({...k,apiKey:e.target.value})}/>
+                <input className="inp" type="password" placeholder="API Secret" value={k.apiSecret} onChange={e=>setKite({...k,apiSecret:e.target.value})}/>
+                {k.err && <div className="nu" style={{fontSize:12,color:"#FF8888"}}>{k.err}</div>}
+                <div style={{display:"flex",gap:10,marginTop:4}}>
+                  <button className="btn-gold" style={{flex:1,background:`linear-gradient(135deg,${color},${color}99)`}} onClick={saveCreds} disabled={!k.apiKey||!k.apiSecret}>Save & Continue</button>
+                  <button className="btn-ghost" style={{flex:1}} onClick={()=>setShowModal(false)}>Cancel</button>
+                </div>
+              </div>
+            </>)}
+
+            {k.step===2 && (<>
+              <div className="nu" style={{fontSize:14,color:"#555",lineHeight:1.8,marginBottom:18}}>
+                Click to open Kite login. After you log in, you'll be redirected to <span style={{color}}>localhost</span> — the page won't load, but check the URL bar for <strong style={{color:"#DDD"}}>?request_token=XXXX</strong> and copy that value below.
+              </div>
+              <div style={{display:"flex",flexDirection:"column",gap:12}}>
+                <a href={`https://kite.zerodha.com/connect/login?api_key=${k.apiKey}&v=3`} target="_blank" rel="noreferrer" style={{textDecoration:"none"}}>
+                  <button className="btn-gold" style={{width:"100%",background:`linear-gradient(135deg,${color},${color}99)`}}>Open Kite Login →</button>
+                </a>
+                <input className="inp" placeholder="Paste request_token from redirect URL" value={k.reqToken} onChange={e=>upd({reqToken:e.target.value})}/>
+                {k.err && <div className="nu" style={{fontSize:12,color:"#FF8888"}}>{k.err}</div>}
+                <div style={{display:"flex",gap:10}}>
+                  <button className="btn-gold" style={{flex:1,background:`linear-gradient(135deg,${color},${color}99)`}} onClick={()=>upd({step:3,err:""})} disabled={!k.reqToken}>Continue →</button>
+                  <button className="btn-ghost" style={{flex:1}} onClick={()=>upd({step:1})}>← Back</button>
+                </div>
+              </div>
+            </>)}
+
+            {k.step===3 && (<>
+              <div className="nu" style={{fontSize:14,color:"#555",lineHeight:1.8,marginBottom:18}}>
+                Computing SHA-256 checksum locally and exchanging for access token. Your credentials never leave your browser.
+              </div>
+              {k.err && <div className="nu" style={{fontSize:12,color:"#FF8888",marginBottom:12}}>⚠ {k.err}</div>}
+              <div style={{display:"flex",gap:10}}>
+                <button className="btn-gold" style={{flex:1,background:`linear-gradient(135deg,${color},${color}99)`}} onClick={exchangeToken} disabled={k.loading}>
+                  {k.loading?"Connecting…":"Connect Account"}
+                </button>
+                <button className="btn-ghost" style={{flex:1}} onClick={()=>upd({step:2})}>← Back</button>
+              </div>
+            </>)}
+
+            {k.step===4 && (<>
+              <div style={{background:"#6BCB7708",border:"1px solid #6BCB7733",borderRadius:14,padding:"18px",marginBottom:18}}>
+                <div className="nu" style={{fontSize:14,color:"#6BCB77",marginBottom:8}}>✓ Connected</div>
+                {k.profile && <div className="nu" style={{fontSize:13,color:"#555"}}>{k.profile.user_name} · {k.profile.user_id}</div>}
+              </div>
+              <div className="nu" style={{fontSize:13,color:"#333",lineHeight:1.7,marginBottom:18}}>⚠ Access token expires at midnight. Tomorrow, click "Refresh Token" and log in again — takes 30 seconds.</div>
+              <div style={{display:"flex",gap:10}}>
+                <button className="btn-gold" style={{flex:1,background:"linear-gradient(135deg,#6BCB77,#4AAA55)"}} onClick={()=>syncKite(k.apiKey,k.token)} disabled={k.loading}>{k.loading?"Syncing…":"↻ Sync"}</button>
+                <button className="btn-ghost" style={{flex:1}} onClick={()=>upd({step:2,reqToken:"",err:""})}>Refresh Token</button>
+              </div>
+            </>)}
+
+            <button className="btn-ghost" style={{width:"100%",marginTop:12,fontSize:13}} onClick={()=>setShowModal(false)}>Close</button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+// ── Tracker Table ─────────────────────────────────────────────────────────────
+function TrackerTable({ rows, statusMap, notes, onToggle, onNote, onDelete, groupKey, groups, tagColors, collapsed, setCollapsed, accentColor }) {
+  const used = groups.filter(g=>rows.some(r=>r[groupKey]===g));
+  if (!rows.length) return <div className="nu" style={{textAlign:"center",padding:"32px",color:"#222",fontSize:14}}>Nothing here yet — add your first entry above.</div>;
+
+  return (
+    <div style={{overflowX:"auto",borderRadius:14,border:"1px solid #141414"}}>
+      <table style={{width:"100%",borderCollapse:"collapse",minWidth:1000}}>
+        <thead>
+          <tr style={{background:"#0A0A0A"}}>
+            <th style={{textAlign:"left",padding:"10px 16px",borderBottom:"1px solid #111",width:220}}>
+              <span className="nu" style={{fontSize:11,color:"#2A2A2A",letterSpacing:".12em",textTransform:"uppercase",fontWeight:600}}>Name</span>
+            </th>
+            <th style={{padding:"10px 10px",borderBottom:"1px solid #111",width:70}}>
+              <span className="nu" style={{fontSize:11,color:"#222",fontWeight:400}}>₹/mo</span>
+            </th>
+            {MONTHS.map((m,i)=>(
+              <th key={m} style={{padding:"10px 2px",borderBottom:"1px solid #111",minWidth:42,background:i===CM?`${accentColor}06`:"transparent",borderLeft:i===CM?`1px solid ${accentColor}12`:"none",borderRight:i===CM?`1px solid ${accentColor}12`:"none"}}>
+                <span className="mo" style={{fontSize:10,color:i===CM?accentColor:"#242424",fontWeight:i===CM?500:400}}>{m}</span>
+              </th>
+            ))}
+            <th style={{padding:"10px 16px",borderBottom:"1px solid #111",width:150}}>
+              <span className="nu" style={{fontSize:11,color:"#222",fontWeight:400}}>Notes</span>
+            </th>
+            <th style={{padding:"10px 8px",borderBottom:"1px solid #111",width:36}}/>
+          </tr>
+        </thead>
+        <tbody>
+          {used.map(grp=>{
+            const grpRows=rows.filter(r=>r[groupKey]===grp);
+            if(!grpRows.length) return null;
+            const ck=`${groupKey}:${grp}`;
+            const isOpen=!collapsed[ck];
+            const gc=tagColors[grp]||"#555";
+            return (
+              <tr key={ck}><td colSpan={16} style={{padding:0}}>
+                <table style={{width:"100%",borderCollapse:"collapse"}}>
+                  <tbody>
+                    <tr className="cat-hdr" onClick={()=>setCollapsed(c=>({...c,[ck]:!c[ck]}))}>
+                      <td colSpan={16} style={{padding:"8px 16px",borderBottom:"1px solid #0E0E0E"}}>
+                        <div style={{display:"flex",alignItems:"center",gap:10}}>
+                          <div style={{width:8,height:8,borderRadius:2,background:gc}}/>
+                          <span className="pf" style={{fontSize:14,color:gc,fontStyle:"italic"}}>{grp}</span>
+                          <span className="nu" style={{fontSize:11,color:"#2A2A2A"}}>({grpRows.length} · {fmtF(grpRows.reduce((s,r)=>s+r.amount,0))}/mo)</span>
+                          <span className="mo" style={{fontSize:10,color:"#222",marginLeft:"auto"}}>{isOpen?"▼":"▶"}</span>
+                        </div>
+                      </td>
+                    </tr>
+                    {isOpen && grpRows.map(row=>(
+                      <tr key={row.id} className="tr-row">
+                        <td style={{padding:"9px 16px",width:220}}>
+                          <div className="nu" style={{fontSize:14,color:"#CCC",fontWeight:500}}>{row.name}</div>
+                        </td>
+                        <td style={{padding:"9px 10px",textAlign:"center"}}>
+                          <span className="mo" style={{fontSize:12,color:"#555"}}>{fmt(row.amount)}</span>
+                        </td>
+                        {MONTHS.map((_,mIdx)=>{
+                          const entry=statusMap[row.id]?.[mIdx];
+                          const status=entry?.status||"Pending";
+                          const ts=entry?.ts;
+                          const ss=SS[status];
+                          return (
+                            <td key={mIdx} style={{padding:"6px 2px",textAlign:"center",background:mIdx===CM?`${accentColor}04`:"transparent"}}>
+                              <button className="cell-btn" title={ts?`${status} · ${fmtTs(ts)}`:status} onClick={()=>onToggle(row.id,mIdx)}
+                                style={{width:36,height:26,borderRadius:7,background:status!=="Pending"?ss.bg:mIdx===CM?"#131313":"#0B0B0B",color:status!=="Pending"?ss.c:mIdx===CM?"#222":"#181818",border:`1px solid ${status!=="Pending"?ss.b:mIdx===CM?"#1C1C1C":"#111"}`,fontSize:13}}>
+                                {ss.i}
+                              </button>
+                            </td>
+                          );
+                        })}
+                        <td style={{padding:"9px 16px"}}>
+                          <input className="note-inp" placeholder="note…" value={notes[row.id]||""} onChange={e=>onNote(row.id,e.target.value)}/>
+                        </td>
+                        <td style={{padding:"9px 8px",textAlign:"center"}}>
+                          <button onClick={()=>onDelete(row.id)} style={{background:"transparent",border:"none",cursor:"pointer",color:"#222",fontSize:16,transition:"color .15s"}} onMouseEnter={e=>e.target.style.color="#FF6666"} onMouseLeave={e=>e.target.style.color="#222"}>×</button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </td></tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <div style={{display:"flex",gap:18,padding:"10px 16px",borderTop:"1px solid #0E0E0E"}}>
+        {[["Done","✓",accentColor],["Auto","⚡","#4A9EBF"],["Pending","·","#2A2A2A"]].map(([s,ic,c])=>(
+          <div key={s} style={{display:"flex",alignItems:"center",gap:5}}>
+            <span style={{color:c,fontSize:14}}>{ic}</span>
+            <span className="nu" style={{fontSize:11,color:"#2A2A2A"}}>{s}</span>
+          </div>
+        ))}
+        <span className="nu" style={{fontSize:11,color:"#1A1A1A",marginLeft:"auto"}}>Click cells to toggle · Hover for timestamp</span>
+      </div>
+    </div>
+  );
+}
